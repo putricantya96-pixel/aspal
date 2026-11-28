@@ -1574,7 +1574,7 @@ with tab4:
                         "Min": [(base_sp.get(p) or (None, None))[0] if base_sp.get(p) and base_sp[p][0] is not None else np.nan for p in MPARAMS],
                         "Maks": [(base_sp.get(p) or (None, None))[1] if base_sp.get(p) and base_sp[p][1] is not None else np.nan for p in MPARAMS]})
     if base_sp:
-        st.caption(f"Syarat {mix} sesuai Spesifikasi Umum 2018 (Tabel 12.2 laporan). Boleh diubah jika modulmu berbeda. "
+        st.caption(f"Syarat {mix} mengacu pada Spesifikasi Umum Bina Marga 2018 Divisi 6 (Tabel 12.2, campuran beraspal panas). Boleh diubah jika modulmu berbeda. "
                    "MQ tidak ada di Tabel 12.2, jadi tidak dibatasi (isi min 250 jika modulmu mensyaratkan). "
                    f"Jumlah tumbukan per bidang: {'112' if mix == 'Laston AC-Base' else '75'}. "
                    "Stabilitas Marshall sisa (min 90%) dan rongga refusal (min 2%) tidak dihitung aplikasi ini.")
@@ -1750,8 +1750,8 @@ with tab4:
                 kao = float(cand["Kadar Aspal (%)"].median())
             st.success(f"KAO = {kao:g}%  (kadar yang memenuhi semua syarat dengan stabilitas tertinggi). "
                        f"Kadar yang memenuhi semua syarat: {', '.join(f'{x:g}%' for x in cand['Kadar Aspal (%)'])}.")
-            st.caption("Cara menentukan KAO bisa berbeda antar modul atau dosen. Di sini mengikuti metode laporan: "
-                       "kadar yang memenuhi semua syarat dengan stabilitas tertinggi.")
+            st.caption("Cara menentukan KAO bisa berbeda antar modul atau dosen. Di sini dipakai kadar yang memenuhi semua "
+                       "syarat Spesifikasi Umum Bina Marga 2018 dengan stabilitas tertinggi.")
         show_fig(plot_marshall(ra, specs, kao), "grafik_marshall")
 
         mbuf = xlsx_marshall(mix, specs, {"kasar_bulk": bulk_k, "halus_bulk": bulk_h, "filler_bulk": bulk_f,
@@ -1887,6 +1887,13 @@ with tab5:
 | **MQ** | Marshall Quotient: stabilitas dibagi flow |
 | **KAO** | Kadar aspal optimum |
 | **Pan** | Wadah penampung butir yang lolos saringan terkecil |
+
+**Sumber acuan**
+
+- Syarat campuran (VIM, VMA, VFA, stabilitas, flow): Spesifikasi Umum Bina Marga 2018 Divisi 6, Tabel 12.2.
+- Uji Marshall, stabilitas, dan tabel angka korelasi: SNI 06-2489-1991.
+- Berat jenis agregat: SNI 1969 (kasar) dan SNI 1970 (halus). Berat jenis aspal: SNI 2441.
+- Rumus Gmb, Gmm, VIM, VMA, VFA: Asphalt Institute MS-2. Gmm hasil ukur langsung memakai uji Rice (AASHTO T 209).
 
 **Rumus kadar aspal estimasi**
 """)
