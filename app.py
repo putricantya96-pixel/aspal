@@ -611,11 +611,12 @@ def xlsx_gradasi(mix, W, K, kadar, Pbr, m, kadar_list, labels):
     return buf.getvalue()
 
 
-def xlsx_marshall(mix, specs, bj, kal_in, unit, props, rows_in, kadar_vals, raw=None):
+def xlsx_marshall(mix, specs, bj, kal_in, unit, props, rows_in, kadar_vals, raw=None, rice_rows=None):
     """Workbook Tab 4: VMA/VIM/VFA/stabilitas/MQ, rata-rata, cek syarat, KAO berupa rumus + 6 grafik Excel."""
     wb = Workbook()
     wsi = wb.active
     wsi.title = "Input"
+    wsrc = wb.create_sheet("Uji Rice", 1)
     wst = wb.create_sheet("Tabel Korelasi")
     wsp = wb.create_sheet("Per Benda Uji")
     wsr = wb.create_sheet("Rata-rata")
@@ -657,6 +658,27 @@ def xlsx_marshall(mix, specs, bj, kal_in, unit, props, rows_in, kadar_vals, raw=
     dv = DataValidation(type="list", formula1='"kg,lbs"', allow_blank=False)
     wsi.add_data_validation(dv)
     dv.add("B10")
+    # ---- Uji Rice (opsional): Gmm hasil ukur dan Gse hasil hitung balik
+    rice_rows = list(rice_rows or [])
+    last_r = max(len(rice_rows), 0) + 6
+    wsrc.append(["Kadar Aspal (%)", "Berat campuran lepas di udara, A (gr)", "Berat piknometer + air, D (gr)",
+                 "Berat piknometer + campuran + air, E (gr)", "Gmm = A / (A + D - E)", "Gse = (100 - Pb) / (100/Gmm - Pb/Gb)"])
+    _hdr(wsrc, 1, 6)
+    wsrc.row_dimensions[1].height = 45
+    for r in range(2, last_r + 1):
+        vals = rice_rows[r - 2] if r - 2 < len(rice_rows) else [None] * 4
+        for c, v in enumerate(vals, 1):
+            _inp(wsrc.cell(r, c, _num(v)))
+        wsrc.cell(r, 5, f'=IF(COUNT(B{r}:D{r})<3,"",IF(B{r}+C{r}-D{r}<=0,"",B{r}/(B{r}+C{r}-D{r})))')
+        wsrc.cell(r, 6, f'=IF(OR(E{r}="",A{r}="",Input!$B$8=""),"",IFERROR((100-A{r})/(100/E{r}-A{r}/Input!$B$8),""))')
+    _fmt(wsrc, f"B2:D{last_r}", "0.0")
+    _fmt(wsrc, f"E2:F{last_r}", "0.0000")
+    _widths(wsrc, [16, 22, 22, 24, 18, 22])
+    _legend(wsrc, f"A{last_r + 2}", "Opsional. Isi bila praktikum melakukan uji Rice (AASHTO T 209). Kadar aspal yang punya data Rice memakai Gmm hasil ukur; "
+                                    "Gse dirata-rata dari hasil hitung balik dan dipakai untuk kadar aspal lain. Jika kosong, Gse diperkirakan dari BJ agregat.")
+    wsi["B18"] = (f'=IF(COUNT(B2:B8)<7,"",IF(COUNT(\'Uji Rice\'!F2:F{last_r})>0,AVERAGE(\'Uji Rice\'!F2:F{last_r}),'
+                  f'100/(B12/((B2+B5)/2)+B13/((B3+B6)/2)+B14/((B4+B7)/2))))')
+    wsi["C18"] = "Dari uji Rice bila ada (rata-rata), jika tidak rata-rata BJ bulk dan semu tiap fraksi"
     _fmt(wsi, "B2:B9", "0.0000")
     _fmt(wsi, "B11:B18", "0.0000")
     _widths(wsi, [38, 16, 48])
@@ -737,7 +759,8 @@ def xlsx_marshall(mix, specs, bj, kal_in, unit, props, rows_in, kadar_vals, raw=
         f = {
             "I": f'=IF(COUNT(B{r}:E{r})<4,"",IF(OR(D{r}-E{r}<=0,B{r}<=0,B{r}>=100),"",D{r}-E{r}))',
             "J": f'=IF(I{r}="","",C{r}/I{r})',
-            "K": f'=IF(OR(I{r}="",Input!$B$18="",Input!$B$8=""),"",100/((100-B{r})/Input!$B$18+B{r}/Input!$B$8))',
+            "K": (f'=IF(OR(I{r}="",Input!$B$18="",Input!$B$8=""),"",IFERROR(IF(VLOOKUP(B{r},\'Uji Rice\'!$A$2:$E${last_r},5,FALSE)="",1/0,'
+                  f'VLOOKUP(B{r},\'Uji Rice\'!$A$2:$E${last_r},5,FALSE)),100/((100-B{r})/Input!$B$18+B{r}/Input!$B$8)))'),
             "L": f'=IF(OR(K{r}="",Input!$B$16=""),"",100-J{r}*(100-B{r})/Input!$B$16)',
             "M": f'=IF(K{r}="","",100*(K{r}-J{r})/K{r})',
             "N": f'=IF(OR(L{r}="",M{r}=""),"",100*(L{r}-M{r})/L{r})',
@@ -1568,6 +1591,44 @@ with tab4:
     else:
         st.info("Lengkapi berat hasil pengujian berat jenis (agregat kasar, halus, filler, dan aspal) agar VMA, VIM, dan VFA bisa dihitung." if hitung else "Isi semua berat jenis (bulk, semu, aspal) agar VMA, VIM, dan VFA bisa dihitung.")
 
+    # ---- Uji Rice (opsional): Gmm hasil ukur
+    C_RP = "Kadar Aspal (%)"
+    C_RA, C_RD, C_RE = ("Berat Campuran Lepas di Udara, A (gr)", "Berat Piknometer + Air, D (gr)",
+                        "Berat Piknometer + Campuran + Air, E (gr)")
+    cols_r = [C_RP, C_RA, C_RD, C_RE]
+    with st.expander("Uji Rice / berat jenis maksimum campuran (opsional)", expanded=bool(msv.get("rice"))):
+        st.caption("Isi bila praktikum melakukan uji Rice (AASHTO T 209). Gmm = A / (A + D - E). "
+                   "Kadar aspal yang punya data Rice memakai Gmm hasil ukur. Gse dihitung balik dari Gmm itu "
+                   "(dirata-rata bila lebih dari satu) dan dipakai untuk kadar aspal lain. "
+                   "Kosongkan tabel ini bila tidak ada uji Rice: Gmm lalu diperkirakan dari berat jenis agregat.")
+        saved_r = msv.get("rice") or []
+        base_r = (pd.DataFrame(saved_r, columns=cols_r).astype(float) if saved_r
+                  else pd.DataFrame({c_: [np.nan] * 3 for c_ in cols_r}))
+        ed_r = st.data_editor(base_r, num_rows="dynamic", hide_index=True, width="stretch", key=f"rice_{tag}",
+                              column_config={c_: st.column_config.NumberColumn(c_, min_value=0.0, format="%.3f") for c_ in cols_r})
+    _rg, _rs, rice_bad = {}, [], []
+    for i_, rw_ in ed_r.reset_index(drop=True).iterrows():
+        pr_, a_, d_, e_ = (rw_[c_] for c_ in cols_r)
+        if any(pd.isna(x_) for x_ in (pr_, a_, d_, e_)) or not 0 < pr_ < 100:
+            continue
+        den_ = a_ + d_ - e_
+        if den_ <= 0:
+            rice_bad.append(i_ + 1)
+            continue
+        _rg.setdefault(round(float(pr_), 4), []).append(a_ / den_)
+        if bj_ok and (100 / (a_ / den_) - pr_ / bj_asp) > 0:
+            _rs.append((100 - pr_) / (100 / (a_ / den_) - pr_ / bj_asp))
+    rice_gmm = {k_: sum(v_) / len(v_) for k_, v_ in _rg.items()}
+    if rice_bad:
+        st.warning(f"Data uji Rice baris {', '.join(map(str, rice_bad))} tidak dipakai: A + D - E harus lebih besar dari 0. Cek penimbangan.")
+    if _rs:
+        Gse = sum(_rs) / len(_rs)
+        st.caption(f"BJ efektif agregat (Gse) yang dipakai: {Gse:.4f}, dihitung balik dari uji Rice ({len(_rs)} data). "
+                   f"Gmm hasil ukur dipakai untuk kadar aspal: {', '.join(f'{k_:g}%' for k_ in sorted(rice_gmm))}.")
+    elif rice_gmm:
+        st.caption(f"Gmm hasil ukur dipakai untuk kadar aspal: {', '.join(f'{k_:g}%' for k_ in sorted(rice_gmm))}. "
+                   "Lengkapi berat jenis aspal agar Gse bisa dihitung balik untuk kadar aspal lain.")
+
     st.markdown("**2. Syarat spesifikasi**")
     base_sp = MSPEC.get(mix, {})
     sdf = pd.DataFrame({"Parameter": MPARAMS,
@@ -1618,7 +1679,9 @@ with tab4:
                "Berat SSD (gr)": float(bs_), "Volume (cm3)": vol, "BJ Bulk Campuran": gmb}
         if bj_ok:
             ps = 100 - pbv
-            gmm = 100 / (ps / Gse + pbv / bj_asp)
+            gmm_r = rice_gmm.get(round(float(pbv), 4))
+            gmm = gmm_r if gmm_r else 100 / (ps / Gse + pbv / bj_asp)
+            rec["Sumber Gmm"] = "Uji Rice" if gmm_r else "Perkiraan"
             vma = 100 - gmb * ps / Gsb
             vim = 100 * (gmm - gmb) / gmm
             rec.update({"BJ Teoritis Maks": gmm, "VMA (%)": vma, "VIM (%)": vim, "VFA (%)": 100 * (vma - vim) / vma})
@@ -1690,7 +1753,7 @@ with tab4:
                           help="Format lembar kerja = kolom F sampai Q seperti tabel data Marshall di praktikum, lengkap dengan baris rata-rata per kadar aspal.")
         if tampil == "Ringkas":
             show_cols = [c_ for c_ in ["No", "Kadar Aspal (%)", "Volume (cm3)", "BJ Bulk Campuran", "BJ Teoritis Maks", "VMA (%)", "VIM (%)",
-                                       "VFA (%)", "Tebal (mm)", "Angka Korelasi", "Dasar Korelasi", "Stabilitas (kg)", "Flow (mm)",
+                                       "VFA (%)", "Sumber Gmm", "Tebal (mm)", "Angka Korelasi", "Dasar Korelasi", "Stabilitas (kg)", "Flow (mm)",
                                        "MQ (kg/mm)"] if c_ in rm.columns]
             st.dataframe(rm[show_cols].round(3), hide_index=True, width="stretch")
         else:
@@ -1757,7 +1820,8 @@ with tab4:
         mbuf = xlsx_marshall(mix, specs, {"kasar_bulk": bulk_k, "halus_bulk": bulk_h, "filler_bulk": bulk_f,
                                           "kasar_semu": semu_k, "halus_semu": semu_h, "filler_semu": semu_f,
                                           "aspal": bj_asp}, kal_in, unit, (pCA, pFA, pFF), x_rows,
-                             list(ra["Kadar Aspal (%)"]), raw if hitung else None)
+                             list(ra["Kadar Aspal (%)"]), raw if hitung else None,
+                             [[r_[c_] for c_ in cols_r] for _, r_ in ed_r.iterrows() if not ed_r.loc[_, cols_r].isna().all()])
         st.download_button("Unduh hasil Marshall (Excel)", mbuf, "hasil_marshall.xlsx",
                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="dl_marshall")
 
@@ -1765,12 +1829,14 @@ mparams = {"kasar_bulk": bulk_k, "halus_bulk": bulk_h, "filler_bulk": bulk_f, "k
            "halus_semu": semu_h, "filler_semu": semu_f, "aspal": bj_asp, "kal": kal_in, "unit": unit,
            "bj_mode": "hitung" if hitung else "langsung", "kor_mode": "tebal" if kor_tebal else "volume", "raw": {k_: (None if v_ is None else float(v_)) for k_, v_ in raw.items()}}
 mrows = [{k_: (None if pd.isna(v_) else float(v_)) for k_, v_ in r_.items()} for r_ in ed_m.to_dict("records")]
+mrice = [{k_: (None if pd.isna(v_) else float(v_)) for k_, v_ in r_.items()} for r_ in ed_r.to_dict("records")
+         if any(not pd.isna(v_) for v_ in r_.values())]
 
 # ------------------------------------------- arsip pekerjaan (unduh)
 arsip_out = {"app": "GradAspal", "versi": 1, "judul": judul.strip(), "mix": mix, "fam": fam,
              "W": float(W), "K": float(K), "massa": [float(v) for v in m], "kadar": float(kadar),
              "kadar_key": f"{mix}|{K}", "diperbarui": now_wib(),
-             "marshall": {"params": mparams, "rows": mrows}}
+             "marshall": {"params": mparams, "rows": mrows, "rice": mrice}}
 slug = re.sub(r"[^a-z0-9]+", "_", (judul.strip() or mix).lower()).strip("_") or "arsip"
 st.sidebar.download_button("💾 Simpan arsip pekerjaan", json.dumps(arsip_out, ensure_ascii=False, indent=1).encode("utf-8"),
                            f"gradaspal_{slug}_{datetime.now(timezone(timedelta(hours=7))).strftime('%Y%m%d')}.json",
@@ -1815,6 +1881,8 @@ with tab5:
 - Pilih penentuan **angka korelasi**: dari volume (otomatis) atau dari tebal benda uji (mm).
 - Hasil bisa dilihat dalam tampilan **Ringkas** atau **Format lembar kerja** (kolom F sampai Q dengan baris rata-rata).
 - Aplikasi menghitung VMA, VIM, VFA, stabilitas, flow, dan MQ, lalu mengecek syarat dan menentukan **KAO**.
+
+- **Uji Rice (opsional):** bila praktikum melakukan uji Rice, isi tabel "Uji Rice" di Tab 4 (kadar aspal, berat campuran lepas di udara A, berat piknometer + air D, berat piknometer + campuran + air E). Gmm = A / (A + D - E). Kadar yang punya data Rice memakai Gmm hasil ukur, kadar lain memakai Gse hasil hitung balik. Tanpa uji Rice, Gmm diperkirakan dari berat jenis agregat.
 
 **Langkah 6 - Simpan hasil**
 - Klik **ikon kamera** di pojok kanan atas grafik untuk mengunduh gambar (PNG), dan **Unduh hasil (Excel)** untuk semua tabel dan grafik beserta rumusnya.
@@ -1887,6 +1955,7 @@ with tab5:
 | **MQ** | Marshall Quotient: stabilitas dibagi flow |
 | **KAO** | Kadar aspal optimum |
 | **Pan** | Wadah penampung butir yang lolos saringan terkecil |
+| **Uji Rice** | Pengujian berat jenis maksimum campuran (Gmm) dengan campuran lepas di dalam air (AASHTO T 209) |
 
 **Sumber acuan**
 
